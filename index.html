@@ -6,15 +6,15 @@
 <title>Tunnelled Biaugmented Truncated Cube — Stewart Toroid Q₄(T₄)Q₄ / B₄(P₄)B₄</title>
 <style>
   :root{
-    --panel: rgba(15,19,27,.82);
-    --line: rgba(255,255,255,.09);
+    --panel: rgba(18,20,26,.86);
+    --line: rgba(255,255,255,.10);
     --txt: #e9edf5;
     --dim: #9aa5b8;
-    --accent: #5b9bff;
+    --accent: #f0b429;
   }
   *{box-sizing:border-box}
   html,body{margin:0;height:100%;overflow:hidden;font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--txt)}
-  #stage{position:fixed;inset:0;background:radial-gradient(120% 90% at 50% 30%, #1b2231 0%, #10141d 55%, #090c12 100%)}
+  #stage{position:fixed;inset:0;background:radial-gradient(120% 90% at 50% 30%, #fcfcfe 0%, #f1f2f6 55%, #e4e6ec 100%)}
   canvas{display:block}
   .card{position:absolute;background:var(--panel);border:1px solid var(--line);border-radius:14px;
         backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 8px 28px rgba(0,0,0,.45)}
@@ -234,19 +234,39 @@ const renderer = new THREE.WebGLRenderer({antialias:true, alpha:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));
 renderer.setSize(innerWidth,innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.12;
+renderer.toneMappingExposure = 1.08;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 stage.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xf4f4f6);
 const camera = new THREE.PerspectiveCamera(42, innerWidth/innerHeight, 0.1, 400);
 camera.up.set(0,0,1);
 const CAM0 = new THREE.Vector3(12.5,-15.5,9.5);
 camera.position.copy(CAM0);
 
-scene.add(new THREE.HemisphereLight(0xcfd8ff, 0x14161c, 1.05));
-const key = new THREE.DirectionalLight(0xffffff, 1.9); key.position.set(10,-6,14); scene.add(key);
-const fill = new THREE.DirectionalLight(0xbfd0ff, 0.75); fill.position.set(-9,10,-7); scene.add(fill);
+/* lighting: bright studio key with real shadows, cool fill, warm tunnel glow */
+scene.add(new THREE.HemisphereLight(0xffffff, 0xd9dde6, 0.6));
+const key = new THREE.DirectionalLight(0xffffff, 1.5);
+key.position.set(10,-6,14);
+key.castShadow = true;
+key.shadow.mapSize.set(2048,2048);
+key.shadow.camera.left = -14; key.shadow.camera.right = 14;
+key.shadow.camera.top = 14;  key.shadow.camera.bottom = -14;
+key.shadow.camera.near = 1;  key.shadow.camera.far = 60;
+key.shadow.bias = -0.0006;   key.shadow.normalBias = 0.03;
+scene.add(key);
+const fill = new THREE.DirectionalLight(0xbfd0ff, 0.55); fill.position.set(-9,10,-7); scene.add(fill);
+const rim  = new THREE.DirectionalLight(0xfff4e0, 0.35); rim.position.set(-4,-12,8); scene.add(rim);
 const inner = new THREE.PointLight(0xffe8c8, 26, 17, 2); inner.position.set(0,0,0); scene.add(inner);
+
+/* light-gray ground grid + invisible shadow catcher (z-up world) */
+const grid = new THREE.GridHelper(34, 34, 0xc6c9d1, 0xe3e5ea);
+grid.rotation.x = Math.PI/2; grid.position.z = -6; scene.add(grid);
+const catcher = new THREE.Mesh(new THREE.PlaneGeometry(70,70),
+  new THREE.ShadowMaterial({opacity:0.16}));
+catcher.position.z = -6.02; catcher.receiveShadow = true; scene.add(catcher);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true; controls.dampingFactor = 0.06;
@@ -258,7 +278,7 @@ const toroidGroup = new THREE.Group(); scene.add(toroidGroup);
 const solidGroups = {};                 // name -> Group
 const doomedRefs = {};                  // 'solid.tag[.z]' -> face group
 const keptPieces = [];                  // face groups of the 56 kept faces
-const edgeMat = new THREE.LineBasicMaterial({color:0x0d1017, transparent:true, opacity:0.95});
+const edgeMat = new THREE.LineBasicMaterial({color:0x191c22, transparent:true, opacity:1});
 
 for (const f of faces){
   if (!solidGroups[f.solid]){
@@ -273,10 +293,15 @@ for (const f of faces){
   geo.computeVertexNormals();
 
   const mat = new THREE.MeshStandardMaterial({
-    color: f.doomed ? 0x8b94a6 : 0xffffff, roughness:0.55, metalness:0.10,
-    side:THREE.DoubleSide, transparent:true, opacity:1 });
+    color: f.doomed ? 0x9aa2b0 : 0xffffff, roughness:0.36, metalness:0.12,
+    side:THREE.DoubleSide, transparent:true, opacity:1,
+    polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1 });
   const mesh = new THREE.Mesh(geo, mat);
-  const lines = new THREE.LineSegments(new THREE.EdgesGeometry(geo,1), edgeMat.clone());
+  mesh.castShadow = true; mesh.receiveShadow = true;
+  // clean continuous outline (no triangulation diagonals)
+  const lines = new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints([...f.verts, f.verts[0]]),
+    edgeMat.clone());
 
   const piece = new THREE.Group();
   piece.add(mesh, lines);
@@ -313,7 +338,7 @@ function randomizeColors(instant=false){
   const palette = [];
   for (let i=0;i<k;i++){
     const c = new THREE.Color();
-    c.setHSL((baseHue + i*0.61803398875)%1, 0.62, 0.56);
+    c.setHSL((baseHue + i*0.61803398875)%1, 0.72, 0.48);   // deep, saturated palette
     palette.push(c);
   }
   const now = wallT;
